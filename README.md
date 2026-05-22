@@ -65,6 +65,12 @@ node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8')); consol
 
 更新代码后，在 `chrome://extensions/` 里点击本扩展的「重新加载」按钮，再刷新目标页面测试。
 
+## 版本记录
+
+- `v1.0.2`：修复早期阻止页面注册失焦事件监听器导致播放器按钮初始化异常的问题。新版只在事件触发时捕获拦截，不再改写 `document.addEventListener` / `window.addEventListener`。
+- `v1.0.1`：修复 `v1.0.0` 手动加载后可能影响 MissAV 视频开始播放的问题。此版本收窄注入范围，只注入主页面，并恢复播放器控件点击兼容逻辑。
+- `v1.0.0`：首个开源版本。
+
 ## 许可证
 
 [MIT License](./LICENSE)

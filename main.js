@@ -10,6 +10,7 @@
         desiredPlaying: false,
         lastPlayingVideo: null,
         lastUserEvent: null,
+        lastPlayIntentAt: 0,
         originalMediaPause: HTMLMediaElement.prototype.pause,
         originalMediaPlay: HTMLMediaElement.prototype.play
     };
@@ -54,22 +55,8 @@
             "pagehide"
         ]);
 
-        const originalDocumentAdd = document.addEventListener.bind(document);
         const originalWindowAdd = window.addEventListener.bind(window);
-
-        document.addEventListener = function(eventName, listener, options) {
-            if (blockedEvents.has(String(eventName).toLowerCase())) {
-                return undefined;
-            }
-            return originalDocumentAdd(eventName, listener, options);
-        };
-
-        window.addEventListener = function(eventName, listener, options) {
-            if (blockedEvents.has(String(eventName).toLowerCase())) {
-                return undefined;
-            }
-            return originalWindowAdd(eventName, listener, options);
-        };
+        const originalDocumentAdd = document.addEventListener.bind(document);
 
         blockedEvents.forEach((eventName) => {
             originalWindowAdd(eventName, stopEvent, true);
@@ -111,6 +98,31 @@
         );
     }
 
+    function primaryVideo() {
+        return document.querySelector("video.player, .plyr video, .plyr__video-wrapper video") || state.lastPlayingVideo;
+    }
+
+    function eventControl(event) {
+        for (const node of eventPath(event)) {
+            const control = elementClosest(node, "button, [role='button'], [data-plyr], .plyr__control");
+            if (control) {
+                return control;
+            }
+        }
+        return null;
+    }
+
+    function controlLabel(element) {
+        if (!element || element.nodeType !== 1) {
+            return "";
+        }
+        return [
+            element.getAttribute("data-plyr"),
+            element.getAttribute("aria-label"),
+            element.textContent
+        ].filter(Boolean).join(" ").toLowerCase();
+    }
+
     function isManualPauseIntent(event) {
         if (!event) {
             return false;
@@ -127,13 +139,33 @@
                 return false;
             }
 
+            if (elementMatches(node, "video.player")) {
+                return !node.paused;
+            }
+
             if (!isPlayerElement(node)) {
                 return false;
             }
 
             const control = elementClosest(node, "button, [role='button'], [data-plyr], .plyr__control");
-            const action = control && String(control.getAttribute("data-plyr") || "").toLowerCase();
-            return action === "pause" || action === "stop";
+            const label = controlLabel(control);
+            return label.includes("pause") || label.includes("stop");
+        });
+    }
+
+    function isPlayIntent(event) {
+        if (!event || event.type === "keydown") {
+            return false;
+        }
+
+        const control = eventControl(event);
+        const video = primaryVideo();
+        if (control && controlLabel(control).includes("play") && (!video || video.paused)) {
+            return true;
+        }
+
+        return eventPath(event).some((node) => {
+            return node && node.nodeType === 1 && elementMatches(node, "video.player") && node.paused;
         });
     }
 
@@ -141,11 +173,25 @@
         const eventNames = ["pointerdown", "mousedown", "click", "touchstart", "keydown"];
         eventNames.forEach((eventName) => {
             document.addEventListener(eventName, (event) => {
+                const playIntent = isPlayIntent(event);
+                const now = Date.now();
+                if (playIntent) {
+                    state.lastPlayIntentAt = now;
+                }
                 state.lastUserEvent = {
-                    at: Date.now(),
-                    manualPause: isManualPauseIntent(event),
+                    at: now,
+                    manualPause: !playIntent && now - state.lastPlayIntentAt > 1000 && isManualPauseIntent(event),
                     type: event.type
                 };
+                if (playIntent) {
+                    const video = primaryVideo();
+                    if (video && video.paused) {
+                        state.desiredPlaying = true;
+                        state.lastPlayingVideo = video;
+                        window.setTimeout(() => safePlay(video), 0);
+                        window.setTimeout(() => safePlay(video), 150);
+                    }
+                }
             }, true);
         });
     }
